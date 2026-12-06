@@ -1,6 +1,6 @@
 {
   "name": "@everygrid/grid",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "description": "Config-driven React data grid with a Rust/WASM engine in a Web Worker — filter, sort and paginate millions of rows without blocking the UI, plus AI search that turns questions into queries.",
   "author": "Ilsan Software <support@ilsansoftware.com> (https://ilsansoftware.com)",
   "license": "MIT",
