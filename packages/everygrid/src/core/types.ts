@@ -264,6 +264,8 @@ export interface IEverygrid<T extends Record<string, unknown>> {
   activePopupRow: unknown | null;
   activePopupRowKey: string | null;
   wasmReady: boolean;
+  /** The search box's query as typed, `order by` clause included; `filterText` is its filter part. */
+  searchText: string;
   filterText: string;
   checkedValues: Map<string, Set<unknown>>;
   _streamRows: Map<string, Record<string, unknown>[]>;
@@ -376,6 +378,8 @@ export interface IEverygrid<T extends Record<string, unknown>> {
   reset(container: HTMLElement): void;
 
   resetSort(container: HTMLElement): void;
+  /** Sorts by one column (null clears it), keeping a query's `order by` clause in step. */
+  applySort(container: HTMLElement, sort: {field: string; direction: 'asc' | 'desc'} | null): void;
 
   setFilter(text: string, container?: HTMLElement): void;
 
