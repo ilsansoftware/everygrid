@@ -15,6 +15,7 @@
  * The provider SDK is an optional peer: install `@anthropic-ai/sdk` or `openai`, whichever you use.
  */
 import {type AiSearchField, buildAiSearchPrompt, cleanAiQuery} from './core/aiSearch';
+import {withQuerySort} from './core/querySort';
 
 export type {AiSearchField} from './core/aiSearch';
 
@@ -42,9 +43,19 @@ export interface AiSearchCondition {
   values: string[];
 }
 
-/** What the model answers: alternatives (OR), each a list of conditions that all hold (AND). */
+/** The order asked for: one top-level field. */
+export interface AiSearchSort {
+  key: string;
+  direction: 'asc' | 'desc';
+}
+
+/**
+ * What the model answers: alternatives (OR), each a list of conditions that all hold (AND), and the
+ * order, if one was asked for (written as the query's trailing `order by` clause).
+ */
 export interface AiSearchConditions {
   any: {all: AiSearchCondition[]}[];
+  sort?: AiSearchSort | null;
 }
 
 const OPS: AiSearchOp[] = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'in', 'regex'];
@@ -63,10 +74,23 @@ export const AI_SEARCH_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
+    sort: {
+      description: 'The order asked for (newest first, highest, desc …); null when none is.',
+      anyOf: [{type: 'null'}, {$ref: '#/$defs/sort'}],
+    },
   },
-  required: ['any'],
+  required: ['any', 'sort'],
   additionalProperties: false,
   $defs: {
+    sort: {
+      type: 'object',
+      properties: {
+        key: {type: 'string', description: 'A top-level field key.'},
+        direction: {type: 'string', enum: ['asc', 'desc']},
+      },
+      required: ['key', 'direction'],
+      additionalProperties: false,
+    },
     condition: {
       type: 'object',
       properties: {
@@ -91,7 +115,14 @@ const balanced = (s: string) => {
   return depth === 0;
 };
 
-/** Writes conditions in the grid's query language: `a(b(>=2)) && c(x) || (d(==1) && e)`. */
+// A pattern every value matches (`^.*$`, `.+` …) filters nothing: what a model writes when it has
+// only an order to express and nowhere else to put the field.
+const MATCH_ALL = /^\^?\.[*+]\$?$/;
+
+/**
+ * Writes conditions in the grid's query language: `a(b(>=2)) && c(x) || (d(==1) && e)`, then the
+ * order as `order by key desc`.
+ */
 export function conditionsToQuery(conditions: AiSearchConditions): string {
   const write = (c: AiSearchCondition): string => {
     let leaf: string;
@@ -101,6 +132,7 @@ export function conditionsToQuery(conditions: AiSearchConditions): string {
       leaf = `in[${items.join(',')}]`;
     } else if (c.op === 'regex') {
       const re = String(c.value).replace(/&&|\|\|/g, '|').trim();
+      if (MATCH_ALL.test(re)) { return ''; }
       leaf = re && (balanced(re) ? `~${re}` : `~${plain(re)}`);
     } else {
       const v = plain(c.value);
@@ -111,7 +143,9 @@ export function conditionsToQuery(conditions: AiSearchConditions): string {
     return keys.reduceRight((inner, key) => `${key}(${inner})`, leaf);
   };
   const groups = conditions.any.map(g => g.all.map(write).filter(Boolean)).filter(g => g.length > 0);
-  return groups.map(g => (g.length > 1 && groups.length > 1 ? `(${g.join(' && ')})` : g.join(' && '))).join(' || ');
+  const filter = groups.map(g => (g.length > 1 && groups.length > 1 ? `(${g.join(' && ')})` : g.join(' && '))).join(' || ');
+  const key = conditions.sort && plain(conditions.sort.key).replace(/[\s&|]/g, '');
+  return key ? withQuerySort(filter, {field: key, direction: conditions.sort!.direction === 'desc' ? 'desc' : 'asc'}) : filter;
 }
 
 /** The condition paths that name no field of the list (case-insensitive, as the engine matches). */
@@ -127,6 +161,9 @@ export function unknownPaths(conditions: AiSearchConditions, fields: AiSearchFie
       level = f.keys;
     }
   }
+  // Rows sort by a top-level field only.
+  const sortKey = conditions.sort?.key;
+  if (sortKey && !fields.some(f => f.key.toLowerCase() === sortKey.toLowerCase())) { bad.push(`sort ${sortKey}`); }
   return bad;
 }
 
@@ -148,7 +185,9 @@ function parseConditions(raw: unknown): AiSearchConditions | null {
     }
     any.push({all: conds});
   }
-  return {any};
+  const s = (raw as {sort?: unknown}).sort as Partial<AiSearchSort> | null | undefined;
+  const sort = s && typeof s.key === 'string' && s.key ? {key: s.key, direction: s.direction === 'desc' ? 'desc' as const : 'asc' as const} : null;
+  return {any, sort};
 }
 
 /** A model reply → `{query}`, or `{problem}` to put to the model once more. */

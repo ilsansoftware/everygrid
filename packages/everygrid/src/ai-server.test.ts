@@ -81,6 +81,15 @@ describe('conditionsToQuery', () => {
     expect(conditionsToQuery({any: [{all: [cond(['email'], 'regex', '(foo|bar)@x')]}]})).toBe('email(~(foo|bar)@x)');
     expect(conditionsToQuery({any: [{all: [cond(['x'], 'eq', ''), cond(['y'], 'in')]}]})).toBe('');
   });
+
+  it('writes the order as a trailing clause and drops match-everything patterns', () => {
+    expect(conditionsToQuery({any: [{all: [cond(['age'], 'gte', 30)]}], sort: {key: 'joinedDate', direction: 'desc'}}))
+      .toBe('age(>=30) order by joinedDate desc');
+    // What a model writes when it has only an order to say — it must not reach the query.
+    expect(conditionsToQuery({any: [{all: [cond(['joinedDate'], 'regex', '^.*$')]}], sort: {key: 'joinedDate', direction: 'desc'}}))
+      .toBe('order by joinedDate desc');
+    expect(conditionsToQuery({any: [], sort: null})).toBe('');
+  });
 });
 
 describe('unknownPaths', () => {
@@ -89,6 +98,8 @@ describe('unknownPaths', () => {
     expect(unknownPaths({any: [{all: [cond(['Role', 'engineering', 'years'], 'gte', 2)]}]}, tree)).toEqual([]);
     expect(unknownPaths({any: [{all: [cond(['roles'], 'eq', 'x'), cond(['role', 'design'], 'eq', 'x')]}]}, tree))
       .toEqual(['roles', 'role.design']);
+    expect(unknownPaths({any: [], sort: {key: 'ROLE', direction: 'asc'}}, tree)).toEqual([]);
+    expect(unknownPaths({any: [], sort: {key: 'engineering', direction: 'asc'}}, tree)).toEqual(['sort engineering']);
   });
 });
 
@@ -104,6 +115,12 @@ describe('createAiSearch with JSON answers', () => {
     expect(complete).toHaveBeenCalledTimes(2);
     expect(complete.mock.calls[0]![0].schema).toHaveProperty('$defs.condition');
     expect(complete.mock.calls[1]![0].question).toContain('These paths name no field: years');
+  });
+
+  it('answers an order-only request with just the clause', async () => {
+    const complete = vi.fn().mockResolvedValue(JSON.stringify({any: [], sort: {key: 'age', direction: 'desc'}}));
+    expect(await createAiSearch({complete})({question: 'oldest first', fields}))
+      .toEqual({status: 200, body: {query: 'order by age desc'}});
   });
 
   it('gives up with 422 after a second unusable answer', async () => {

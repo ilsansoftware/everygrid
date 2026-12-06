@@ -191,6 +191,10 @@ export function buildAiSearchPrompt(fields: AiSearchField[], locale: 'ko' | 'en'
   contains (substring), in (equal to any of "values"), regex. Text matches case-insensitively.
 - "value" is the operand ("" for in); "values" is the list for in ([] otherwise).
 - For text that may be in any field, use path [] with op contains.
+- "sort" orders the rows by one top-level field: {"key", "direction"}. "desc" for newest / latest /
+  highest / most / descending (최신순, 내림차순, 높은 순), "asc" for oldest / lowest / ascending
+  (오래된 순, 오름차순, 낮은 순). null when no order is asked for. A request that only asks for an
+  order has "any": [].
 
 Fields of this grid (key, display name, type and range, values):
 ${describe(fields, '')}
@@ -198,6 +202,7 @@ ${describe(fields, '')}
 Rules:
 ${valueRules(today, locale)}
 - Prefer a condition on a field over free text whenever a field fits.
+- Never add a condition that every row passes (a regex like ^.*$) — an order goes in "sort".
 - If the request cannot be expressed, give the closest free-text condition.`;
   }
   return `You convert a request for rows of a data grid into the grid's search query.
@@ -211,6 +216,8 @@ Query syntax (keys and text match case-insensitively; combine with && and ||, gr
 - field(in[a,b]) — membership: dept(in[HR,Design])
 - field(~re) — regular expression: email(~@example\\.com$)
 - field(==true) / field(==false) for booleans
+- order by field asc / order by field desc — sorts the result by one top-level field; only at the
+  very end, after the conditions: age(>=30) order by joinedDate desc, or on its own: order by age desc
 A field scope over an array matches when any element satisfies it.
 
 Fields of this grid (key, display name, type and range, values):
@@ -221,6 +228,7 @@ Rules:
 - Reach nested keys by nesting parentheses, never a dotted path: role(engineering(years(>=2))), not role.engineering.years(>=2).
 ${valueRules(today, locale)}
 - Prefer exact comparisons on a field over free text whenever a field fits.
+- An order (newest first, highest, desc, 최신순, 내림차순 …) is an order by clause, never a condition.
 - If the request cannot be expressed, reply with the closest free-text query.`;
 }
 

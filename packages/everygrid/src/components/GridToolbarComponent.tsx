@@ -16,6 +16,10 @@ import {DiffIcon} from '../icons/DiffIcon';
 import {ConfigIcon} from '../icons/ConfigIcon';
 import {SparkleIcon} from '../icons/SparkleIcon';
 import {AI_FRAME, AI_GRADIENT, AiSearchPopupComponent} from './AiSearchPopupComponent';
+import {mergeAiQuery, splitQuerySort} from '../core/querySort';
+
+// Chips that are grammar rather than field keys: connectors and the sort clause's words.
+const GRAMMAR_CHIPS = new Set(['&&', '||', 'order by', 'asc', 'desc']);
 
 /** Hard cap on the search box: it grows to this many rows, and edits past it are rejected. */
 const MAX_FILTER_ROWS = 10;
@@ -136,7 +140,7 @@ const SuggestionDropdown = ({listRef, style, suggestions, suggestIndex, suggestE
       style={style}
       className={`everygrid-suggestions flex flex-wrap gap-1 rounded-b border border-t-0 border-line bg-white p-2 ${isMobile ? '' : 'shadow-lg'}`}>
     {suggestions.map((k, i) => {
-      const isOp = k === '&&' || k === '||';
+      const isOp = GRAMMAR_CHIPS.has(k);
       const selected = suggestEntered && i === suggestIndex;
       // Operators read as connectors, not fields — set apart by chip colour only.
       const tone = selected
@@ -388,18 +392,41 @@ export const GridToolbarComponent = ({
     return node;
   };
 
+  // Inside a trailing `order by` clause: the field (`key`) or the direction (`dir`) being typed.
+  const sortContext = (value: string, caret: number): {stage: 'key' | 'dir'; token: string; start: number} | null => {
+    const before = value.slice(0, caret);
+    if (value.slice(caret).trim() !== '' || scopePath(before).length > 0) { return null; }
+    const key = /(?:^|[\s&|\u2060])order\s+by\s+(\w*)$/i.exec(before);
+    if (key) { return {stage: 'key', token: key[1], start: before.length - key[1].length}; }
+    const dir = /(?:^|[\s&|\u2060])order\s+by\s+[^\s()&|\u2060]+\s+(\w*)$/i.exec(before);
+    return dir ? {stage: 'dir', token: dir[1], start: before.length - dir[1].length} : null;
+  };
+
   const refreshSuggestions = (value: string, caret: number, lenient = false) => {
+    const sort = sortContext(value, caret);
+    if (sort) {
+      const tl = sort.token.toLowerCase();
+      const items = sort.stage === 'dir' ? ['asc', 'desc'] : Object.keys(searchKeys);
+      setSuggestions(items.filter(k => k.toLowerCase().includes(tl) && k.toLowerCase() !== tl).slice(0, 8));
+      setSuggestIndex(0);
+      setSuggestEntered(false);
+      return;
+    }
+    // `order by` is offered at the end of a top-level query that doesn't sort yet.
+    const before = value.slice(0, caret);
+    const canSort = value.slice(caret).trim() === '' && scopePath(before).length === 0 && !splitQuerySort(stripAuto(value)).sort;
+    const ops = canSort ? ['&&', '||', 'order by'] : ['&&', '||'];
     const ctx = keyContext(value, caret, lenient);
     // Even off a key position (mid-value), keep && / || available so the dropdown never empties out
     // from under the user while they're still in the box.
-    if (!ctx) { setSuggestions(['&&', '||']); setSuggestEntered(false); return; }
+    if (!ctx) { setSuggestions(ops); setSuggestEntered(false); return; }
     const node = navigate(searchKeys, scopePath(value.slice(0, ctx.start)));
     const tl = ctx.token.toLowerCase();
     // Sub-keys for the scope — none for a flat/leaf field or an unknown path. && / || are always
     // offered at the front so a sibling condition can be chained anywhere (picking one inserts it at
     // the caret, i.e. inside the current parens — see applySuggestion).
     const keys = node ? Object.keys(node).filter(k => k.toLowerCase().includes(tl)).slice(0, 8) : [];
-    setSuggestions(['&&', '||', ...keys]);
+    setSuggestions([...ops, ...keys]);
     setSuggestIndex(0);
     // Every new list starts "outside" it — the caret is back in the text, so ↓ must be pressed to
     // step in again. This is what makes ↓ re-enter the dropdown at each level.
@@ -417,6 +444,20 @@ export const GridToolbarComponent = ({
   const applySuggestion = (item: string) => {
     const el = filterRef.current;
     const caret = el?.selectionStart ?? inputValue.length;
+    // The sort clause: `order by ` goes at the end, then a field and a direction replace the word
+    // being typed — no parentheses, it isn't a field scope.
+    const sort = sortContext(inputValue, caret);
+    if (item === 'order by' || sort) {
+      const kept = inputValue.slice(0, caret).replace(/[\s\u2060]+$/, '');
+      const head = item === 'order by' ? (kept ? kept + ' ' : '') : inputValue.slice(0, sort!.start);
+      const next = head + item + (item === 'asc' || item === 'desc' ? '' : ' ');
+      setInputValue(next);
+      setCaret(next.length);
+      pendingCaretRef.current = next.length;
+      requestAnimationFrame(() => el?.focus());
+      refreshSuggestions(next, next.length);
+      return;
+    }
     if (item === '&&' || item === '||') {
       // Inserted at the caret, so an operator picked from inside a field's parens stays in that scope:
       // `name(john|)` + && → `name(john && )`. It used to jump out past the closing `)`, which made a
@@ -932,7 +973,7 @@ export const GridToolbarComponent = ({
           offer={aiSearch}
           initialQuestion={aiQuestion}
           onClose={q => { setAiQuestion(q); setAiOpen(false); }}
-          onQuery={(query, q) => { setAiQuestion(q); setAiOpen(false); onFilter(query); }}
+          onQuery={(query, q) => { setAiQuestion(q); setAiOpen(false); onFilter(mergeAiQuery(filterText, query)); }}
       />
   ) : null;
 

@@ -24,6 +24,7 @@ import {
   getAiSearchHandler, loadRecentQuestions,
   setAiSearchHandler, updateRecentQuestions,
 } from './aiSearch';
+import {type QuerySort, splitQuerySort, withQuerySort} from './querySort';
 import {
   type AiSearchOffer,
   type GridAiSearchConfig,
@@ -126,6 +127,9 @@ export class Everygrid<T extends Record<string, unknown> = Record<string, unknow
   // instead of spinning out its timeout.
   public _destroyed = false;
   // Instance-wide like pinnedColumns — see the note there.
+  // The search box's query as typed (`searchText`) and its filter part (`filterText`): a trailing
+  // `order by <field> [asc|desc]` is split off into sortConfig (see querySort.ts).
+  public searchText: string = '';
   public filterText: string = '';
   private _wasmEngines: Map<string, GridEngineWasm> = new Map();
   private _wasmEngineReady: Map<string, boolean> = new Map();
@@ -2094,13 +2098,20 @@ export class Everygrid<T extends Record<string, unknown> = Record<string, unknow
   /** @deprecated Cache invalidation is no longer needed since data is read directly from WASM. Kept for backward compatibility. */
   public invalidateSortCache(_containerId?: string) { /* no-op */ }
 
-  /** Sets the text filter and re-renders the grid */
+  /**
+   * Sets the search query and re-renders. A trailing `order by <field> [asc|desc]` sets the sort, as
+   * a header click does; the rest filters. Dropping that clause again clears the sort it set.
+   */
   public setFilter(text: string, container?: HTMLElement) {
-    this.filterText = text;
     const {targets} = this.options;
     const targetList = container ? [{id: container.id}] : (targets ?? []);
+    const hadSort = !!splitQuerySort(this.searchText).sort;
+    const {filter, sort} = splitQuerySort(text, container ? this._topLevelKeys(container.id) : undefined);
+    this.searchText = text;
+    this.filterText = filter;
     targetList.forEach(idConfig => {
       const id = targetIdOf(idConfig);
+      if (sort) { this.sortConfig.set(id, {...sort}); } else if (hadSort) { this.sortConfig.delete(id); }
       this.currentPage.set(id, 1);
       const paginationConfig = this.getPagination(id);
       if (paginationConfig?.serverSide && this.options.serverFetcher) {
@@ -2410,6 +2421,11 @@ export class Everygrid<T extends Record<string, unknown> = Record<string, unknow
   // autocomplete so it can suggest only the sub-keys valid at the current scope
   // (`role(engineering(…))` → suggest subRole/years). Arrays merge their elements' keys into one
   // node. Cached per target; recomputed when the data changes.
+  /** The grid's top-level field keys, from whichever rows are at hand (empty before data arrives). */
+  private _topLevelKeys(containerId: string): string[] {
+    return Object.keys(this.getSearchKeys(containerId, this._wasmPageCache.get(containerId)?.rows));
+  }
+
   public getSearchKeys(containerId: string, fallbackSample?: unknown[]): KeyTree {
     const cached = this._searchKeysCache.get(containerId);
     if (cached) { return cached; }
@@ -2982,11 +2998,19 @@ export class Everygrid<T extends Record<string, unknown> = Record<string, unknow
   }
 
   public resetSort(container: HTMLElement) {
+    this.applySort(container, null);
+  }
+
+  /**
+   * Sorts the grid by one column (a header click), or clears the sort (`null`). A search query that
+   * carries an `order by` clause is rewritten to match, so the box keeps showing what is applied.
+   */
+  public applySort(container: HTMLElement, sort: QuerySort | null) {
     const containerId = container.id;
-    this.sortConfig.delete(containerId);
-    // Mirror the sort-apply routing (see handleSort): clearing the sort must also
-    // refresh the active data source, otherwise a WASM grid keeps serving the
-    // previously sorted page from _wasmPageCache and the reset appears to do nothing.
+    if (sort) { this.sortConfig.set(containerId, {...sort}); } else { this.sortConfig.delete(containerId); }
+    if (splitQuerySort(this.searchText).sort) { this.searchText = withQuerySort(this.searchText, sort); }
+    // Refresh the active data source — otherwise a WASM grid keeps serving the previously sorted
+    // page from _wasmPageCache and the change appears to do nothing.
     const paginationConfig = this.getPagination(containerId);
     if (paginationConfig?.serverSide && this.options.serverFetcher) {
       this.currentPage.set(containerId, 1);

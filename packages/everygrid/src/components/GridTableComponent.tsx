@@ -124,17 +124,7 @@ export const GridTableComponent = React.memo(<T extends Record<string, unknown>>
       if (sortInfo.direction === 'asc') { direction = 'desc'; }
       else if (sortInfo.direction === 'desc') { direction = 'asc'; }
     }
-    grid.sortConfig.set(containerId, {field, direction});
-    const paginationConfig = grid.getPagination(containerId);
-    if (paginationConfig?.serverSide && grid.options.serverFetcher) {
-      grid.currentPage.set(containerId, 1);
-      grid.fetchServerPage(containerId).catch(console.error);
-    } else if (grid._streamRows.has(containerId)) {
-      grid.currentPage.set(containerId, 1);
-      grid.renderGrid(container);
-    } else {
-      grid.applyWasmFilter(containerId).catch(console.error);
-    }
+    grid.applySort(container, direction && {field, direction});
   };
 
   const handleHide = (field: string) => {

@@ -430,15 +430,19 @@ keys included). Everything composes with `&&` / `||`.
 | `field(in[a,b])` | Membership | `dept(in[HR,Design])` |
 | `field(~re)` | Regex (add `(?i)` for case-insensitive) | `email(~@example\.com$)` |
 | `field op value` | Un-parenthesized comparison (single field) | `age >= 30`, `active == true` |
+| `… order by field desc` | Sort the result by one top-level field, `asc` (default) or `desc`. Only at the end | `age(>=30) order by joinedDate desc` |
 
 Notes:
 
 - A field scope over an **array** matches when *any* element satisfies it; with the `.` chain the
   conditions must hold on the **same** element (`role(engineering(subRole(front).years(=1)))`).
 - Booleans work with the operators: `active(==true)`, `active(!=false)`.
+- `order by` isn't a condition: it sets the grid's sort, the same one a header click sets, and can
+  stand alone (`order by amount desc`). Clicking a header rewrites the clause to match; searching
+  again without it clears that sort. The field matches case-insensitively.
 - The search box **autocompletes keys** for the current scope (top-level fields first, then the
   selected field's sub-keys), colours parenthesis pairs by depth, and highlights the bracket next to
-  the caret. Enter runs the search; Shift+Enter inserts a newline.
+  the caret. At the end of a query it also offers `order by`, then the fields, then `asc` / `desc`. Enter runs the search; Shift+Enter inserts a newline.
 
 ## AI search
 
@@ -482,7 +486,9 @@ arbitrary instructions.
 
 The model answers with conditions as JSON, held to a schema (`AI_SEARCH_SCHEMA`), not with query text,
 so it can't write a query the grammar doesn't accept. The server checks every field path against the
-column list, asks once more if one is unknown, and writes the conditions out as the query.
+column list, asks once more if one is unknown, and writes the conditions out as the query. An order
+asked for ("newest first", "highest amount") comes back as the query's `order by` clause; a question
+that only asks for an order keeps the current filter and changes the sort.
 
 **Browser.** Point the grids at the route; the **AI** button then appears beside every grid's search
 box:

@@ -61,17 +61,7 @@ export const PinnedTableComponent = React.memo(<T extends Record<string, unknown
     const currentDirection = isCurrentSortField ? sortInfo?.direction : 'asc';
     const nextDirection = currentDirection === 'asc' ? 'desc' : 'asc';
 
-    instance.sortConfig.set(containerId, {field: col.field, direction: nextDirection});
-    const paginationConfig = instance.getPagination(containerId);
-    if (paginationConfig?.serverSide && instance.options.serverFetcher) {
-      instance.currentPage.set(containerId, 1);
-      instance.fetchServerPage(containerId).catch(console.error);
-    } else if (instance._streamRows.has(containerId)) {
-      instance.currentPage.set(containerId, 1);
-      instance.renderGrid(container);
-    } else {
-      instance.applyWasmFilter(containerId).catch(console.error);
-    }
+    instance.applySort(container, {field: col.field, direction: nextDirection});
   };
 
   const handleResizeStart = createResizeHandler(instance, containerId, container);

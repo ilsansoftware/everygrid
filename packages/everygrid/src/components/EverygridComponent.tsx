@@ -279,7 +279,8 @@ export const EverygridComponent = <T extends Record<string, unknown>>({
     hasChanges: grid.checkHasChanges(),
     hiddenFields: grid.hiddenFieldsMap.get(containerId) || new Set<string>(),
     sortInfo: grid.sortConfig.get(containerId),
-    filterText: grid.filterText,
+    // The query as typed, `order by` clause included (grid.filterText is its filter part).
+    filterText: grid.searchText,
     onFilter: (text: string) => grid.setFilter(text, container),
     searchKeys,
     labelOf: (k: string) => grid.columnLabel(k, containerId),
