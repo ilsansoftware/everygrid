@@ -396,9 +396,9 @@ export const GridToolbarComponent = ({
   const sortContext = (value: string, caret: number): {stage: 'key' | 'dir'; token: string; start: number} | null => {
     const before = value.slice(0, caret);
     if (value.slice(caret).trim() !== '' || scopePath(before).length > 0) { return null; }
-    const key = /(?:^|[\s&|\u2060])order\s+by\s+(\w*)$/i.exec(before);
+    const key = /(?:^|[\s&|\u2060])order[\s\u2060]+by[\s\u2060]+(\w*)$/i.exec(before);
     if (key) { return {stage: 'key', token: key[1], start: before.length - key[1].length}; }
-    const dir = /(?:^|[\s&|\u2060])order\s+by\s+[^\s()&|\u2060]+\s+(\w*)$/i.exec(before);
+    const dir = /(?:^|[\s&|\u2060])order[\s\u2060]+by[\s\u2060]+[^\s()&|\u2060]+[\s\u2060]+(\w*)$/i.exec(before);
     return dir ? {stage: 'dir', token: dir[1], start: before.length - dir[1].length} : null;
   };
 
@@ -579,6 +579,7 @@ export const GridToolbarComponent = ({
     return parts;
   };
 
+  const inputMounted = !statusText;
   // Auto-grow the search textarea to fit its content (single row when empty), up to a row cap.
   // The toolbar grows with it, so a multi-line query pushes the grid down rather than covering it.
   useLayoutEffect(() => {
@@ -613,7 +614,9 @@ export const GridToolbarComponent = ({
     const grown = el.scrollHeight;
     el.style.height = `${grown}px`;
     lastHeightRef.current = grown;
-  }, [inputValue, isMobile]);
+    // `inputMounted`: while a search runs the status line replaces the textarea, so a query set then
+    // (an AI answer, a header click rewriting `order by`) is measured only once the box is back.
+  }, [inputValue, isMobile, inputMounted]);
 
   // Turn the mirror's wrap points into real newlines (see the header). Runs after the auto-grow
   // effect, so the value it commits is the one the next pass measures the height on.
@@ -630,7 +633,7 @@ export const GridToolbarComponent = ({
     const from = pendingCaretRef.current ?? el.selectionStart ?? inputValue.length;
     pendingCaretRef.current = caretFromBase(caretToBase(inputValue, from), at);
     setInputValue(next);
-  }, [inputValue, isMobile, boxW, composeTick]);
+  }, [inputValue, isMobile, boxW, composeTick, inputMounted]);
 
   // The break positions depend on the box width, so a resize has to re-run the reflow above.
   useEffect(() => {
