@@ -30,7 +30,7 @@ export const MaximizeToggle = ({maximized, onToggle, className = ''}: {
 }) => (
   <button
     type='button'
-    className={`flex items-center justify-center self-stretch w-7 rounded bg-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-300 transition-colors ${className}`}
+    className={`flex items-center justify-center self-stretch w-7 min-h-6 rounded bg-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-300 transition-colors ${className}`}
     title={maximized ? 'Restore' : 'Maximize'}
     onClick={onToggle}
   >
